@@ -1,0 +1,3 @@
+plugin.orng.auth.OrngAuthAutoConfiguration
+plugin.orng.auth.config.SwaggerConfig
+plugin.orng.auth.config.FeignAuthHeaderConfig

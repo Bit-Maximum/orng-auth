@@ -1,0 +1,129 @@
+version: '3.9'
+
+services:
+
+  orng-auth:
+    image: orng-auth:${APP_VERSION:-latest}
+    build:
+      context: .
+      dockerfile: /Dockerfile
+    container_name: ${AUTH_HOST:-orng-auth}
+    hostname: ${AUTH_HOST:-orng-auth}
+    restart: unless-stopped
+    ports:
+      - "${AUTH_PORT:-8080}:8080"
+    environment:
+      # Database
+      DB_URL: ${DB_URL:-jdbc:postgresql://${DB_HOST:-database}:${DB_PORT:-5432}/${DB_NAME:-orng}?currentSchema=orng_auth}
+      DB_USER: ${DB_USER:-orng}
+      DB_PASS: ${DB_PASS:-orng}
+
+      # Auth
+      JWT_PUBLIC_KEY: ${JWT_PUBLIC_KEY:?Variable not set}
+      JWT-ISSUER: ${JWT-ISSUER:-orng-auth}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080}
+      JWT-DEFAULT-USER-SCOPES: ROLE_MANAGER
+      ACCESS_TOKEN_EXIRATION_SECONDS: ${ACCESS_TOKEN_EXIRATION_SECONDS:-300}
+      REFRESH_TOKEN_EXIRATION_SECONDS: ${REFRESH_TOKEN_EXIRATION_SECONDS:-604800}
+
+      # Logging
+      LOGGING_LEVEL_DEFAULT: ${LOGGING_LEVEL_DEFAULT:-INFO}
+
+      # Metrics
+      OLTP_URL: ${OLTP_URL:-http://jaeger:4317}
+
+      # Orng APIs
+      AUTH_SERVICE_URL: ${AUTH_HOST:-orng-auth}:${AUTH_PORT:-8080}
+      EMPLOYEE_SERVICE_URL: ${EMPLOYEE_HOST:-orng-employee}:${EMPLOYEE_PORT:-8080}
+      SCHEDULE_SERVICE_URL: ${SCHEDULE_HOST:-orng-schedule}:${SCHEDULE_PORT:-8080}
+      OFFICE_SERVICE_URL: ${OFFICE_HOST:-orng-office}:${OFFICE_PORT:-8080}
+      APPLICATION_SERVICE_URL: ${APPLICATION_HOST:-orng-application}:${APPLICATION_PORT:-8080}
+      CATALOG_SERVICE_URL: ${CATALOG_HOST:-orng-catalog}:${CATALOG_PORT:-8080}
+
+      # Scheduling
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-orng}
+    depends_on:
+      - database
+      - redis
+    healthcheck:
+      test: [ "CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q '\"status\":\"UP\"'" ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  database:
+    image: 'postgres:18-alpine'
+    container_name: ${DB_HOST:-database}
+    hostname: ${DB_HOST:-database}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER:-orng}
+      POSTGRES_PASSWORD: ${DB_PASS:-orng}
+      POSTGRES_DB: ${DB_NAME:-orng}
+    volumes:
+      - db:/var/lib/postgresql/data postgres
+    ports:
+      - "${DB_PORT:-5432}:5432"
+
+  prometheus:
+    image: prom/prometheus:v3.5.1
+    container_name: prometheus
+    volumes:
+      - "./prometheus.yml:/etc/prometheus/prometheus.yml"
+    ports:
+      - "9090:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  grafana:
+    image: grafana/grafana-enterprise:12.3.3
+    container_name: grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GF_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_PASSWORD:-admin}
+      - GF_USERS_ALLOW_SIGN_UP=${GF_ALLOW_SIGN_UP:-true}
+    ports:
+      - '3000:3000'
+    volumes:
+      - grafana-storage:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+
+  redis:
+    image: redis:8.4-alpine
+    container_name: ${REDIS_HOST:-redis}
+    hostname: ${REDIS_HOST:-redis}
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-orng}
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-orng}
+      --appendonly yes
+    healthcheck:
+      test: [ "CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-orng}", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    volumes:
+      - redis-data:/data
+
+volumes:
+  db:
+  redis-data:
+  grafana-storage:

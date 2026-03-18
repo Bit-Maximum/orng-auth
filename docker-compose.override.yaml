@@ -1,0 +1,21 @@
+version: '3.9'
+
+services:
+
+  db-seed:
+    image: postgres:18-alpine
+    container_name: db-seed
+    depends_on:
+      orng-auth:
+        condition: service_healthy
+    volumes:
+      - ./init.sql:/seed/init.sql:ro
+    environment:
+      PGPASSWORD: ${DB_PASS:-orng}
+    command: >
+      sh -lc "
+        echo 'Seeding demo data...';
+        psql -h database -U ${DB_USER:-orng} -d ${DB_NAME:-orng} -v ON_ERROR_STOP=1 -f /seed/init.sql;
+        echo 'Seed done.'
+      "
+    restart: no
